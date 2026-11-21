@@ -5,9 +5,7 @@
 #include "Logger.hpp"
 #include "mpc_fs.hpp"
 #else
-#include <cmrc/cmrc.hpp>
-#include <string_view>
-CMRC_DECLARE(vmpcjuce);
+#include <ResEmbed/ResEmbed.h>
 #endif
 
 using namespace vmpc_juce;
@@ -44,15 +42,7 @@ bool VmpcJuceResourceUtil::resourceExists(const std::string &path)
 
     return *existsRes;
 #else
-    try
-    {
-        (void) cmrc::vmpcjuce::get_filesystem().open(path.c_str());
-        return true;
-    }
-    catch (...)
-    {
-        return false;
-    }
+    return ResEmbed::get(path, "vmpcjuce").isValid();
 #endif
 }
 
@@ -92,17 +82,24 @@ std::vector<char> VmpcJuceResourceUtil::getResourceDataFromMacBundleResources(
 std::vector<char>
 VmpcJuceResourceUtil::getResourceDataFromInMemoryFS(const std::string &path)
 {
-    const auto file = cmrc::vmpcjuce::get_filesystem().open(path.c_str());
-    const auto data = std::string_view(file.begin(), file.size()).data();
-    return {data, data + file.size()};
+    const auto data = ResEmbed::get(path, "vmpcjuce");
+    if (!data)
+    {
+        return {};
+    }
+    const auto bytes = data.asCharPointer();
+    return {bytes, bytes + data.size()};
 }
 
 juce::Image
 VmpcJuceResourceUtil::loadImageFromInMemoryFS(const std::string &path)
 {
-    const auto file = cmrc::vmpcjuce::get_filesystem().open(path.c_str());
-    const auto data = std::string_view(file.begin(), file.size()).data();
-    auto stream = juce::MemoryInputStream(data, file.size(), true);
+    const auto data = ResEmbed::get(path, "vmpcjuce");
+    if (!data)
+    {
+        return {};
+    }
+    auto stream = juce::MemoryInputStream(data.asRaw(), data.size(), true);
     return juce::ImageFileFormat::loadFrom(stream);
 }
 #endif

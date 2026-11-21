@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.24)
+cmake_minimum_required(VERSION 3.29)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
@@ -89,6 +89,8 @@ set(VMPC_RAW_KBD_REPO "https://github.com/izzyreal/juce-raw-keyboard-input-modul
 set(VMPC_RAW_KBD_REF "external-focus-provider")
 set(VMPC_MPC_REPO "https://github.com/izzyreal/mpc.git")
 set(VMPC_MPC_REF "master")
+set(VMPC_RESEMBED_REPO "https://github.com/eyalamirmusic/ResEmbed.git")
+set(VMPC_RESEMBED_REF "aabb5df2113db0c4a0eebf2142252f339e99cc62")
 
 if(NOT DEFINED FETCHCONTENT_CACHE_ROOT OR "${FETCHCONTENT_CACHE_ROOT}" STREQUAL "")
   if(DEFINED VMPC_FETCHCONTENT_SOURCES_DIR AND NOT "${VMPC_FETCHCONTENT_SOURCES_DIR}" STREQUAL "")
@@ -108,6 +110,10 @@ fetchcontent_declare_cached_url(json "json-src" "${CMAKE_SOURCE_DIR}/deps/json" 
   DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 
 fetchcontent_declare_cached_git(mpc "mpc" "${CMAKE_SOURCE_DIR}/editables/mpc" "${VMPC_MPC_REPO}" "${VMPC_MPC_REF}")
+
+if(NOT APPLE)
+  fetchcontent_declare_cached_git(ResEmbed "ResEmbed" "${CMAKE_SOURCE_DIR}/deps/ResEmbed" "${VMPC_RESEMBED_REPO}" "${VMPC_RESEMBED_REF}")
+endif()
 
 set(BUILD_EXAMPLES OFF)
 set(BUILD_TESTS OFF)
@@ -132,6 +138,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 endif()
 
 message(STATUS "Resolving mpc...")
+if(NOT APPLE)
+  message(STATUS "Resolving ResEmbed...")
+  FetchContent_MakeAvailable(ResEmbed)
+endif()
 FetchContent_MakeAvailable(mpc)
 
 message(STATUS "Resolving JUCE...")

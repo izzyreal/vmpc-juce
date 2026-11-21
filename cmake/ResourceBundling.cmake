@@ -1,5 +1,3 @@
-include(cmake/CMakeRC.cmake)
-
 set(_vmpc_juce_resources_root ${CMAKE_SOURCE_DIR}/resources)
 
 function(_generate_vmpc_juce_required_resource_manifest)
@@ -34,7 +32,8 @@ function(_bundle_vmpc_juce_resources _target_name)
   message(STATUS "ResourceBundling: mpc resources root=${_mpc_resources_root}")
 
 
-  file(GLOB_RECURSE VMPC_JUCE_RESOURCES "${_vmpc_juce_resources_root}/*")
+  file(GLOB_RECURSE VMPC_JUCE_RESOURCES CONFIGURE_DEPENDS
+    "${_vmpc_juce_resources_root}/*")
   list(FILTER VMPC_JUCE_RESOURCES EXCLUDE REGEX "\\.DS_Store$")
 
   if (APPLE)
@@ -111,13 +110,15 @@ function(_bundle_vmpc_juce_resources _target_name)
     endif()
     
   else()
-    cmrc_add_resource_library(
-            vmpc_juce_resources
-            ALIAS vmpcjuce::rc
-            NAMESPACE vmpcjuce
-            WHENCE ${_vmpc_juce_resources_root}
-            ${VMPC_JUCE_RESOURCES}
-    )
+    add_library(vmpc_juce_resources STATIC)
+    add_library(vmpcjuce::rc ALIAS vmpc_juce_resources)
+    target_compile_features(vmpc_juce_resources PUBLIC cxx_std_20)
+    res_embed_add(vmpc_juce_resources
+      FILES ${VMPC_JUCE_RESOURCES}
+      BASE_DIRECTORY "${_vmpc_juce_resources_root}"
+      NAMESPACE VmpcJuceResources
+      CATEGORY vmpcjuce
+      TU_COUNT 1)
     target_link_libraries(${_target_name} PUBLIC vmpcjuce::rc)
   endif()
 endfunction()

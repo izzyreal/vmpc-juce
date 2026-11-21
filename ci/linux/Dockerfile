@@ -7,6 +7,8 @@ RUN apt-get update \
         build-essential \
         ca-certificates \
         ccache \
+        gcc-10 \
+        g++-10 \
         git \
         libasound2-dev \
         libfreetype6-dev \
@@ -32,3 +34,6 @@ RUN wget https://github.com/Kitware/CMake/releases/download/v3.31.5/cmake-3.31.5
     && sh /tmp/cmake-install.sh --skip-license --prefix=/opt/cmake-3.31.5 \
     && rm /tmp/cmake-install.sh \
     && ln -s /opt/cmake-3.31.5/bin/* /usr/local/bin
+
+# ResEmbed uses std::span, which is unavailable in Ubuntu 20.04's default GCC 9.
+ENV CC=/usr/bin/gcc-10 CXX=/usr/bin/g++-10
