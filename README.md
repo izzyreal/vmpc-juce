@@ -73,6 +73,30 @@ sudo apt-get install \
 
 The targets described above are also the currently supported targets for each platform. Note that the standalone builds for macOS and iOS contain the AUv3 as well. Also note that AUv3 is only built if you're using the Xcode generator. AUv2 works fine with other generators.
 
+### Experimental AAX build (macOS and Windows)
+
+On macOS and Windows, AAX is enabled by default as the `vmpc2000xl_AAX`
+target. CMake fetches the [AAX SDK 2.8.1-slim release](https://github.com/audiosdk/aax/releases/tag/2.8.1-slim)
+into `deps/aax` at commit `faf5d8e2c339b1c6053d86501465e5679b16314e`.
+On macOS, for example:
+
+```sh
+cmake -B build-aax -G Xcode -DVMPC_ENABLE_AAX=ON
+cmake --build build-aax --config Release --target vmpc2000xl_AAX
+```
+
+On Windows, use the Visual Studio generator in place of Xcode. To use an SDK
+already on disk, pass `-DVMPC_AAX_SDK_PATH=/path/to/aax` when configuring.
+With the default plugin copy setting, the AAX bundle is staged in
+`build-aax/aax-plugins`; it is not installed into Pro Tools automatically.
+The AAX build provides a stereo recording input, stereo main output, four
+stereo MIX outputs, and a stereo physical sounds output. The separate mono
+MIX outputs are unavailable because JUCE's AAX wrapper requires auxiliary
+outputs to match the main output's channel layout.
+The SDK notes that regular Pro Tools requires PACE signing for AAX plugins;
+the build only applies a macOS ad hoc signature when needed. A Pro Tools
+developer build can test a plug-in without PACE signing.
+
 The above generators are just some examples. If you experience issues with generators other than the ones mentioned here, [file an issue here](https://github.com/izzyreal/vmpc-juce/issues).
 
 If you're actively developing and you've already run the CMake generation command, and you've added new source files, and you don't have internet available, use the following to regenerate the build files:

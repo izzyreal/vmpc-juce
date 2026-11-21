@@ -80,6 +80,13 @@ file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/version.txt "${VMPC_VERSION}")
 set(FETCHCONTENT_UPDATES_DISCONNECTED ON)
 
 option(VMPC_BUILD_TESTS "Build vmpc-juce test targets" ON)
+if(CMAKE_SYSTEM_NAME STREQUAL "Darwin" OR CMAKE_SYSTEM_NAME STREQUAL "Windows")
+  set(_vmpc_aax_default ON)
+else()
+  set(_vmpc_aax_default OFF)
+endif()
+option(VMPC_ENABLE_AAX "Build the AAX plugin on macOS or Windows" ${_vmpc_aax_default})
+set(VMPC_AAX_SDK_PATH "" CACHE PATH "Path to an existing AAX SDK (empty fetches 2.8.1-slim)")
 
 set(VMPC_JUCE_REPO "https://github.com/izzyreal/JUCE.git")
 set(VMPC_JUCE_REF "7.0.9-vmpc")
@@ -147,6 +154,27 @@ FetchContent_MakeAvailable(mpc)
 message(STATUS "Resolving JUCE...")
 FetchContent_MakeAvailable(JUCE)
 
+if(VMPC_ENABLE_AAX)
+  if(NOT CMAKE_SYSTEM_NAME STREQUAL "Darwin" AND NOT CMAKE_SYSTEM_NAME STREQUAL "Windows")
+    message(FATAL_ERROR "AAX is supported only for macOS and Windows builds")
+  endif()
+
+  if(VMPC_AAX_SDK_PATH STREQUAL "")
+    FetchContent_Declare(vmpc_aax_sdk
+      GIT_REPOSITORY "https://github.com/audiosdk/aax.git"
+      GIT_TAG "faf5d8e2c339b1c6053d86501465e5679b16314e" # 2.8.1-slim
+      SOURCE_DIR "${CMAKE_SOURCE_DIR}/deps/aax")
+    FetchContent_MakeAvailable(vmpc_aax_sdk)
+    set(_vmpc_aax_sdk_path "${vmpc_aax_sdk_SOURCE_DIR}")
+  else()
+    set(_vmpc_aax_sdk_path "${VMPC_AAX_SDK_PATH}")
+  endif()
+
+  juce_set_aax_sdk_path("${_vmpc_aax_sdk_path}")
+  set(VMPC_AAX_FORMAT AAX)
+  set(VMPC_AAX_COPY_SETTINGS AAX_COPY_DIR "${CMAKE_BINARY_DIR}/aax-plugins")
+endif()
+
 message(STATUS "Resolving juce-raw-keyboard-input-module...")
 FetchContent_MakeAvailable(juce-raw-keyboard-input-module)
 
@@ -203,7 +231,8 @@ else()
         VST3_CATEGORIES Instrument Drum OnlyRT Sampler Stereo
         VST_NUM_MIDI_INS 1
         VST_NUM_MIDI_OUTS 1
-        FORMATS LV2 VST3 AU AUv3 Standalone
+        FORMATS LV2 VST3 AU AUv3 Standalone ${VMPC_AAX_FORMAT}
+        ${VMPC_AAX_COPY_SETTINGS}
         LV2URI "http://www.izmar.nl/VMPC2000XL")
 endif()
 
@@ -234,11 +263,22 @@ foreach(_vmpc_target IN ITEMS
     vmpc2000xl_AU
     vmpc2000xl_AUv3
     vmpc2000xl_VST3
+    vmpc2000xl_AAX
     vmpc2000xl_LV2)
   if(TARGET ${_vmpc_target})
     vmpc_require_cxx20(${_vmpc_target})
   endif()
 endforeach()
+
+if(APPLE AND NOT IOS AND TARGET vmpc2000xl_AAX)
+  # JUCE normally checks bundle signing only when plugin copying is enabled.
+  # Keep the AAX bundle valid when building without that copy step, too.
+  add_custom_command(TARGET vmpc2000xl_AAX POST_BUILD
+    COMMAND "${CMAKE_COMMAND}"
+      "-Dsrc=$<TARGET_BUNDLE_DIR:vmpc2000xl_AAX>"
+      -P "${JUCE_SOURCE_DIR}/extras/Build/CMake/checkBundleSigning.cmake"
+    VERBATIM)
+endif()
 
 if(ANDROID)
     # JUCE's Android loader looks for libjuce_jni.so. The target name remains
@@ -420,6 +460,7 @@ if(CMAKE_GENERATOR STREQUAL "Xcode")
     vmpc2000xl_AU
     vmpc2000xl_AUv3
     vmpc2000xl_VST3
+    vmpc2000xl_AAX
     vmpc2000xl_LV2
     vmpc2000xl_GuiLab
     mpc-tests
