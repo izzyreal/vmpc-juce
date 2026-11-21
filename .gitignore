@@ -2,6 +2,7 @@
 # and builds.
 build/
 build-xcode/
+build-aax/
 Debug/
 Release/
 

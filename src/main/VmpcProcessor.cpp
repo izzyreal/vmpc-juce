@@ -316,6 +316,7 @@ juce::AudioProcessor::BusesProperties VmpcProcessor::getBusesProperties()
 
     const bool isAUv2 = wrapper == wrapperType_AudioUnit;
     const bool isAUv3 = wrapper == wrapperType_AudioUnitv3;
+    const bool isAAX = wrapper == wrapperType_AAX;
 
     int monoInCount;
     int stereoInCount;
@@ -327,6 +328,15 @@ juce::AudioProcessor::BusesProperties VmpcProcessor::getBusesProperties()
         monoInCount = 0;
         stereoInCount = 1;
         monoOutCount = 8;
+        stereoOutCount = 6;
+    }
+    else if (isAAX)
+    {
+        // JUCE's AAX wrapper requires auxiliary outputs to use the same
+        // channel layout as the main output.
+        monoInCount = 0;
+        stereoInCount = 1;
+        monoOutCount = 0;
         stereoOutCount = 6;
     }
     else /* if LV2 or VST3 */
@@ -470,6 +480,7 @@ bool VmpcProcessor::isBusesLayoutSupported(const BusesLayout &layouts) const
     const bool isStandalone = juce::JUCEApplication::isStandaloneApp();
     const bool isAUv2 = wrapper == wrapperType_AudioUnit;
     const bool isAUv3 = wrapper == wrapperType_AudioUnitv3;
+    const bool isAAX = wrapper == wrapperType_AAX;
     const bool isVST3 = wrapper == wrapperType_VST3;
     const bool isLV2 = wrapper == wrapperType_LV2;
 
@@ -492,6 +503,12 @@ bool VmpcProcessor::isBusesLayoutSupported(const BusesLayout &layouts) const
     else if (isStandalone)
     {
         result = totalNumInputChannels <= 2 && totalNumOutputChannels <= 12;
+    }
+    else if (isAAX)
+    {
+        result = monoInputCount == 0 && monoOutputCount == 0 &&
+                 stereoInputCount <= 1 &&
+                 (stereoOutputCount == 1 || stereoOutputCount == 6);
     }
     else if (isVST3 || isLV2)
     {
