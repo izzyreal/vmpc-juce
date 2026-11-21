@@ -160,6 +160,17 @@ if(WIN32)
   add_compile_definitions(NOMINMAX)
 endif()
 
+function(vmpc_require_cxx20 target)
+  set_target_properties(${target} PROPERTIES
+    CXX_STANDARD 20
+    CXX_STANDARD_REQUIRED ON)
+  if(APPLE)
+    set_target_properties(${target} PROPERTIES
+      OBJCXX_STANDARD 20
+      OBJCXX_STANDARD_REQUIRED ON)
+  endif()
+endfunction()
+
 if (IOS)
     set(IOS_SPECIFIC_SETTINGS
         REQUIRES_FULL_SCREEN TRUE
@@ -206,6 +217,18 @@ juce_add_plugin(vmpc2000xl
     ${IOS_SPECIFIC_SETTINGS}
     ${ANDROID_SPECIFIC_SETTINGS}
     ${NON_IOS_SPECIFIC_SETTINGS})
+
+foreach(_vmpc_target IN ITEMS
+    vmpc2000xl
+    vmpc2000xl_Standalone
+    vmpc2000xl_AU
+    vmpc2000xl_AUv3
+    vmpc2000xl_VST3
+    vmpc2000xl_LV2)
+  if(TARGET ${_vmpc_target})
+    vmpc_require_cxx20(${_vmpc_target})
+  endif()
+endforeach()
 
 if(ANDROID)
     # JUCE's Android loader looks for libjuce_jni.so. The target name remains
@@ -336,6 +359,7 @@ if (VMPC_BUILD_TESTS)
   )
 
   add_executable(vmpc-juce-tests ${_vmpc_test_sources})
+  vmpc_require_cxx20(vmpc-juce-tests)
 
   target_include_directories(vmpc-juce-tests PRIVATE
     ${_src_root_path}

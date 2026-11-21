@@ -7,6 +7,7 @@ juce_add_gui_app(vmpc2000xl_GuiLab
   COMPANY_NAME Izmar
   ICON_BIG "${CMAKE_SOURCE_DIR}/src/main/resources/icon.png"
   PRODUCT_NAME "VMPC2000XL GUI Lab")
+vmpc_require_cxx20(vmpc2000xl_GuiLab)
 
 target_sources(vmpc2000xl_GuiLab PRIVATE
   "${CMAKE_SOURCE_DIR}/src/main/gui/arrangement/ArrangementCatalog.cpp"
@@ -91,6 +92,7 @@ if(VMPC_BUILD_TESTS)
     "${CMAKE_SOURCE_DIR}/src/guilab/test/GuiLabArrangementModelTest.cpp"
     "${CMAKE_SOURCE_DIR}/src/main/gui/arrangement/ArrangementCatalog.cpp"
     "${CMAKE_SOURCE_DIR}/src/main/gui/arrangement/ArrangementModel.cpp")
+  vmpc_require_cxx20(vmpc-juce-guilab-tests)
 
   target_include_directories(vmpc-juce-guilab-tests PRIVATE
     "${CMAKE_SOURCE_DIR}/src/main")

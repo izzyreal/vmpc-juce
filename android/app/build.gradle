@@ -52,7 +52,6 @@ android {
                           '-DANDROID_CPP_FEATURES=exceptions rtti',
                           '-DANDROID_WEAK_API_DEFS=ON',
                           '-DCMAKE_POLICY_VERSION_MINIMUM=3.5',
-                          '-DCMAKE_CXX_STANDARD=17',
                           '-DCMAKE_CXX_EXTENSIONS=OFF',
                           '-DVMPC_BUILD_TESTS=OFF'
                 def fetchContentCache = System.getenv('CIWI_FETCHCONTENT_SOURCES_DIR')
