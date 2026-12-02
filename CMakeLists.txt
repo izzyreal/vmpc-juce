@@ -360,6 +360,13 @@ target_link_libraries(vmpc2000xl
     juce::juce_recommended_lto_flags
     juce::juce_recommended_warning_flags)
 
+if(NOT APPLE)
+  # Both mpc and JUCE's shared-code target are static libraries. ResEmbed's
+  # registrar is an interface source that must reach each final plugin wrapper;
+  # the PRIVATE mpc link above propagates only link dependencies.
+  target_link_libraries(vmpc2000xl PUBLIC mpc::rc)
+endif()
+
 if (VMPC_BUILD_TESTS)
   file(
     GLOB_RECURSE _vmpc_test_sources
