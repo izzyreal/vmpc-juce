@@ -1,0 +1,54 @@
+- id: release-android-focused
+  trigger: manual
+  depends_on:
+    - sign-android
+  vcs_source:
+    repo: https://github.com/izzyreal/vmpc-juce.git
+  jobs:
+    - id: android-publish-focused
+      artifact_sources:
+        - pipeline: sign-android
+          job: android-sign
+      <<: &android_publish_job
+        runs_on:
+          executor: script
+          shell: posix
+          os: linux
+          arch: amd64
+        requires:
+          tools:
+            docker: "*"
+            git: "*"
+        timeout_seconds: 1200
+        steps:
+          - name: Verify Android publishing inputs
+            run: |
+              require_nonempty_file() {
+                if [ ! -f "$1" ]; then
+                  echo "Missing Android publishing input: $1" >&2
+                  return 1
+                fi
+                if [ ! -s "$1" ]; then
+                  echo "Empty Android publishing input: $1" >&2
+                  return 1
+                fi
+              }
+
+              require_nonempty_file ci/android/publisher/publish.sh
+              require_nonempty_file dist/VMPC2000XL-android-arm64-release-signed.aab
+              require_nonempty_file dist/version-android.txt
+              require_nonempty_file dist/version-code-android.txt
+          - name: Build Android publisher image
+            run: ./ci/android/publisher/build-image.sh
+          - name: Publish release to Google Play internal testing
+            run: ./ci/android/publisher/run-in-container.sh ./ci/android/publisher/publish.sh
+            skip_dry_run: true
+            vault:
+              connection: home-vault
+              secrets:
+                - name: google-play-service-account-json-base64
+                  mount: kv
+                  path: google-play
+                  key: publisher-service-account-json-base64
+            env:
+              VMPC_GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_BASE64: "{{ secret.google-play-service-account-json-base64 }}"

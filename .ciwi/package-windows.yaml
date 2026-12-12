@@ -1,0 +1,86 @@
+- id: package-windows
+  trigger: manual
+  depends_on:
+    - build
+  vcs_source:
+    repo: https://github.com/izzyreal/vmpc-installer-scripts.git
+  jobs:
+    - id: windows10-installer
+      artifact_sources:
+        - pipeline: build
+          job: windows10-amd64
+        - pipeline: build
+          job: windows10-x86
+      runs_on:
+        executor: script
+        shell: powershell
+        os: windows
+      requires:
+        tools:
+          git: "*"
+          iscc: "*"
+      timeout_seconds: 1800
+      artifacts:
+        - dist/VMPC2000XL-Installer-Win10-x86_64-v*.exe
+        - dist/version-windows10-amd64.txt
+      steps:
+        - name: Prepare dist
+          run: if (-not (Test-Path dist)) { New-Item -ItemType Directory -Path dist | Out-Null }
+        - name: Clean staging directory
+          run: if (Test-Path binaries) { Remove-Item -Recurse -Force binaries }
+        - name: Prepare staging directories
+          run: New-Item -ItemType Directory -Path binaries\win32\Standalone,binaries\win32\VST3,binaries\win32\LV2,binaries\win64\Standalone,binaries\win64\VST3,binaries\win64\LV2 | Out-Null
+        - name: Stage x86 standalone binary
+          run: Copy-Item -Force dist\VMPC2000XL-windows10-x86-Standalone.exe binaries\win32\Standalone\VMPC2000XL.exe
+        - name: Stage x86 VST3 plugin
+          run: Copy-Item -Recurse -Force dist\VMPC2000XL-windows10-x86-VST3.vst3 binaries\win32\VST3\VMPC2000XL.vst3
+        - name: Stage x86 LV2 plugin
+          run: Copy-Item -Recurse -Force dist\VMPC2000XL-windows10-x86-LV2.lv2 binaries\win32\LV2\VMPC2000XL.lv2
+        - name: Stage x64 standalone binary
+          run: Copy-Item -Force dist\VMPC2000XL-windows10-amd64-Standalone.exe binaries\win64\Standalone\VMPC2000XL.exe
+        - name: Stage x64 VST3 plugin
+          run: Copy-Item -Recurse -Force dist\VMPC2000XL-windows10-amd64-VST3.vst3 binaries\win64\VST3\VMPC2000XL.vst3
+        - name: Stage x64 LV2 plugin
+          run: Copy-Item -Recurse -Force dist\VMPC2000XL-windows10-amd64-LV2.lv2 binaries\win64\LV2\VMPC2000XL.lv2
+        - name: Build Windows 10 installer
+          run: $env:VERSION_IN_EXECUTABLE = (Get-Command binaries\win64\Standalone\VMPC2000XL.exe).FileVersionInfo.FileVersion; $env:32_BIT_EXECUTABLE_PATH = '..\binaries\win32\Standalone\VMPC2000XL.exe'; $env:32_BIT_VST3_PATH = '..\binaries\win32\VST3\VMPC2000XL.vst3\*'; $env:32_BIT_LV2_PATH = '..\binaries\win32\LV2\VMPC2000XL.lv2\*'; $env:64_BIT_EXECUTABLE_PATH = '..\binaries\win64\Standalone\VMPC2000XL.exe'; $env:64_BIT_VST3_PATH = '..\binaries\win64\VST3\VMPC2000XL.vst3\*'; $env:64_BIT_LV2_PATH = '..\binaries\win64\LV2\VMPC2000XL.lv2\*'; $env:DEMO_DATA_PATH = '..\demo_data\*'; $env:INSTALLER_SCRIPT_PATH = "$pwd\win\vmpc.iss"; $env:OUTPUT_DIR = "$pwd\dist\$($env:VERSION_IN_EXECUTABLE)\win"; iscc $env:INSTALLER_SCRIPT_PATH; Move-Item -Force "$env:OUTPUT_DIR\VMPC2000XL-Installer-x86_64.exe" "$env:OUTPUT_DIR\VMPC2000XL-Installer-Win10-x86_64.exe"; Move-Item -Force "$env:OUTPUT_DIR\VMPC2000XL-Installer-Win10-x86_64.exe" "dist\VMPC2000XL-Installer-Win10-x86_64-v$($env:VERSION_IN_EXECUTABLE).exe"
+
+    - id: windows7-installer
+      artifact_sources:
+        - pipeline: build
+          job: windows7-amd64
+        - pipeline: build
+          job: windows7-x86
+      runs_on:
+        executor: script
+        shell: powershell
+        os: windows
+      requires:
+        tools:
+          git: "*"
+          iscc: "*"
+      timeout_seconds: 1800
+      artifacts:
+        - dist/VMPC2000XL-Installer-Win7-x86_64-v*.exe
+        - dist/version-windows10-amd64.txt
+      steps:
+        - name: Prepare dist
+          run: if (-not (Test-Path dist)) { New-Item -ItemType Directory -Path dist | Out-Null }
+        - name: Clean staging directory
+          run: if (Test-Path binaries) { Remove-Item -Recurse -Force binaries }
+        - name: Prepare staging directories
+          run: New-Item -ItemType Directory -Path binaries\win32\Standalone,binaries\win32\VST3,binaries\win32\LV2,binaries\win64\Standalone,binaries\win64\VST3,binaries\win64\LV2 | Out-Null
+        - name: Stage x86 standalone binary
+          run: Copy-Item -Force dist\VMPC2000XL-windows7-x86-Standalone.exe binaries\win32\Standalone\VMPC2000XL.exe
+        - name: Stage x86 VST3 plugin
+          run: Copy-Item -Recurse -Force dist\VMPC2000XL-windows7-x86-VST3.vst3 binaries\win32\VST3\VMPC2000XL.vst3
+        - name: Stage x86 LV2 plugin
+          run: Copy-Item -Recurse -Force dist\VMPC2000XL-windows7-x86-LV2.lv2 binaries\win32\LV2\VMPC2000XL.lv2
+        - name: Stage x64 standalone binary
+          run: Copy-Item -Force dist\VMPC2000XL-windows7-amd64-Standalone.exe binaries\win64\Standalone\VMPC2000XL.exe
+        - name: Stage x64 VST3 plugin
+          run: Copy-Item -Recurse -Force dist\VMPC2000XL-windows7-amd64-VST3.vst3 binaries\win64\VST3\VMPC2000XL.vst3
+        - name: Stage x64 LV2 plugin
+          run: Copy-Item -Recurse -Force dist\VMPC2000XL-windows7-amd64-LV2.lv2 binaries\win64\LV2\VMPC2000XL.lv2
+        - name: Build Windows 7 installer
+          run: $env:VERSION_IN_EXECUTABLE = (Get-Command binaries\win64\Standalone\VMPC2000XL.exe).FileVersionInfo.FileVersion; $env:32_BIT_EXECUTABLE_PATH = '..\binaries\win32\Standalone\VMPC2000XL.exe'; $env:32_BIT_VST3_PATH = '..\binaries\win32\VST3\VMPC2000XL.vst3\*'; $env:32_BIT_LV2_PATH = '..\binaries\win32\LV2\VMPC2000XL.lv2\*'; $env:64_BIT_EXECUTABLE_PATH = '..\binaries\win64\Standalone\VMPC2000XL.exe'; $env:64_BIT_VST3_PATH = '..\binaries\win64\VST3\VMPC2000XL.vst3\*'; $env:64_BIT_LV2_PATH = '..\binaries\win64\LV2\VMPC2000XL.lv2\*'; $env:DEMO_DATA_PATH = '..\demo_data\*'; $env:INSTALLER_SCRIPT_PATH = "$pwd\win\vmpc.iss"; $env:OUTPUT_DIR = "$pwd\dist\$($env:VERSION_IN_EXECUTABLE)\win"; iscc $env:INSTALLER_SCRIPT_PATH; Move-Item -Force "$env:OUTPUT_DIR\VMPC2000XL-Installer-x86_64.exe" "$env:OUTPUT_DIR\VMPC2000XL-Installer-Win7-x86_64.exe"; Move-Item -Force "$env:OUTPUT_DIR\VMPC2000XL-Installer-Win7-x86_64.exe" "dist\VMPC2000XL-Installer-Win7-x86_64-v$($env:VERSION_IN_EXECUTABLE).exe"

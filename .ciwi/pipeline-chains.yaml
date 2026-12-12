@@ -1,0 +1,21 @@
+- name: Validate and release iOS
+  pipelines:
+    - macos-validate
+    - ios
+    - release-ios-gated
+- name: Build and publish Android
+  pipelines:
+    - android
+    - sign-android
+    - release-android-focused
+- name: Full cross-platform release
+  pipelines:
+    - build
+    - sign-android-build
+    - codesign-macos
+    - package-macos
+    - package-windows
+    - package-linux
+    - release-ios
+    - release-android
+    - release-github

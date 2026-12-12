@@ -1,0 +1,511 @@
+- id: build
+  trigger: manual
+  vcs_source:
+    repo: https://github.com/izzyreal/vmpc-juce.git
+  versioning:
+    file: VERSION
+    tag_prefix: v
+  jobs:
+    - id: linux-amd64
+      runs_on:
+        executor: script
+        shell: posix
+        os: linux
+        arch: amd64
+        container_build_context: ci/linux
+        container_platform: linux/amd64
+        container_devices: /dev/snd
+        container_groups: audio
+      requires:
+        tools:
+          git: "*"
+          docker: "*"
+        container:
+          tools:
+            ccache: "*"
+            cmake: "*"
+            ninja: "*"
+      timeout_seconds: 2700
+      artifacts:
+        - dist/result-junit.xml
+        - dist/result-junit-vmpc-juce.xml
+        - dist/mpc-tests-linux-amd64
+        - dist/vmpc-juce-tests-linux-amd64
+        - dist/version-linux-amd64.txt
+        - dist/VMPC2000XL-linux-amd64-Standalone
+        - dist/VMPC2000XL-linux-amd64-VST3.vst3/**
+        - dist/VMPC2000XL-linux-amd64-LV2.lv2/**
+      caches: &build_caches
+        - id: fetchcontent
+          env: CIWI_FETCHCONTENT_SOURCES_DIR
+        - id: ccache
+          env: CCACHE_DIR
+      steps:
+        - name: Prepare dist
+          run: mkdir -p dist
+        - name: Prepare FetchContent cache
+          run: mkdir -p "$CIWI_FETCHCONTENT_SOURCES_DIR"
+        - name: Prepare ccache
+          run: mkdir -p "$CCACHE_DIR"
+        - name: Prepare document directory
+          run: mkdir -p /tmp/vmpc2000xl_documents
+        - name: Reset ccache stats
+          run: if command -v ccache >/dev/null 2>&1; then ccache --zero-stats; else echo "ccache not found in container"; fi
+        - name: Configure CMake
+          run: CCACHE_BASEDIR="$PWD" CCACHE_NOHASHDIR=true CCACHE_COMPILERCHECK=content cmake -B build -G "Ninja Multi-Config" -DRTMIDI_API_ALSA=ON -Wno-dev -DJUCE_COPY_PLUGIN_AFTER_BUILD=OFF -DVMPC_BUILD_CCACHE_ENABLED=ON -DVMPC_BUILD_TESTS=ON -DFETCHCONTENT_CACHE_ROOT="$CIWI_FETCHCONTENT_SOURCES_DIR"
+          env:
+            VMPC2000XL_DOCUMENTS_PATH: /tmp/vmpc2000xl_documents
+        - name: Build Ninja targets
+          run: cd build && ninja -f build-Release.ninja vmpc2000xl_All mpc-tests vmpc-juce-tests
+          env:
+            VMPC2000XL_DOCUMENTS_PATH: /tmp/vmpc2000xl_documents
+        - name: Run Mpc Tests
+          test:
+            name: mpc-tests
+            command: ./build/_deps/mpc-build/Release/mpc-tests --reporter JUnit::out=dist/result-junit.xml
+            format: junit-xml
+            report: dist/result-junit.xml
+        - name: Run Vmpc Juce Tests
+          test:
+            name: vmpc-juce-tests
+            command: ./build/Release/vmpc-juce-tests --reporter JUnit::out=dist/result-junit-vmpc-juce.xml
+            format: junit-xml
+            report: dist/result-junit-vmpc-juce.xml
+        - name: Copy MPC test binary
+          run: cp build/_deps/mpc-build/Release/mpc-tests dist/mpc-tests-linux-amd64
+        - name: Copy VMPC JUCE test binary
+          run: cp build/Release/vmpc-juce-tests dist/vmpc-juce-tests-linux-amd64
+        - name: Copy version file
+          run: cp build/version.txt dist/version-linux-amd64.txt
+        - name: Copy standalone binary
+          run: cp build/vmpc2000xl_artefacts/Release/Standalone/VMPC2000XL dist/VMPC2000XL-linux-amd64-Standalone
+        - name: Copy VST3 plugin
+          run: cp -R build/vmpc2000xl_artefacts/Release/VST3/VMPC2000XL.vst3 dist/VMPC2000XL-linux-amd64-VST3.vst3
+        - name: Copy LV2 plugin
+          run: cp -R build/vmpc2000xl_artefacts/Release/LV2/VMPC2000XL.lv2 dist/VMPC2000XL-linux-amd64-LV2.lv2
+
+    - &android_arm64_job
+      id: android-arm64
+      runs_on:
+        executor: script
+        shell: posix
+        os: linux
+        arch: amd64
+      requires:
+        tools:
+          git: "*"
+          docker: "*"
+      timeout_seconds: 3600
+      artifacts:
+        - dist/VMPC2000XL-android-arm64-debug.apk
+        - dist/VMPC2000XL-android-arm64-release.aab
+        - dist/android-lint-results.html
+        - dist/version-android.txt
+        - dist/version-code-android.txt
+      caches:
+        - id: fetchcontent
+          env: CIWI_FETCHCONTENT_SOURCES_DIR
+        - id: ccache
+          env: CCACHE_DIR
+        - id: gradle
+          env: GRADLE_USER_HOME
+      steps:
+        - name: Prepare Android build caches
+          run: mkdir -p dist "$CIWI_FETCHCONTENT_SOURCES_DIR" "$CCACHE_DIR" "$GRADLE_USER_HOME"
+        - name: Build Android CI image
+          run: ./ci/android/build-image.sh
+        - name: Reset ccache stats
+          run: ./ci/android/run-in-container.sh ccache --zero-stats
+        - name: Build APK, unsigned release bundle, and lint
+          run: ./ci/android/run-in-container.sh sh -c 'cd android && ./gradlew --no-daemon :app:assembleDebug :app:bundleRelease :app:lintDebug'
+        - name: Validate debug APK
+          run: ./ci/android/run-in-container.sh sh -c 'aapt2 dump badging android/app/build/outputs/apk/debug/app-debug.apk >/dev/null && zipinfo -1 android/app/build/outputs/apk/debug/app-debug.apk | grep -q "^lib/arm64-v8a/libjuce_jni.so$" && ! zipinfo -1 android/app/build/outputs/apk/debug/app-debug.apk | grep -q "^lib/x86"'
+        - name: Validate release bundle
+          run: ./ci/android/run-in-container.sh sh -c 'zipinfo -1 android/app/build/outputs/bundle/release/app-release.aab | grep -q "^base/lib/arm64-v8a/libjuce_jni.so$" && zipinfo -1 android/app/build/outputs/bundle/release/app-release.aab | grep -q "^BUNDLE-METADATA/com.android.tools.build.debugsymbols/arm64-v8a/libjuce_jni.so.dbg$" && ! zipinfo -1 android/app/build/outputs/bundle/release/app-release.aab | grep -q "^base/lib/x86" && java -jar /opt/android-tools/bundletool.jar build-apks --bundle android/app/build/outputs/bundle/release/app-release.aab --output /tmp/VMPC2000XL-android-arm64-universal.apks --mode universal --overwrite && zipinfo -1 /tmp/VMPC2000XL-android-arm64-universal.apks | grep -q "^universal.apk$"'
+        - name: Extract Android bundle version code
+          run: ./ci/android/run-in-container.sh sh ./ci/android/collect-version-code.sh
+        - name: Collect Android artifacts
+          run: cp android/app/build/outputs/apk/debug/app-debug.apk dist/VMPC2000XL-android-arm64-debug.apk && cp android/app/build/outputs/bundle/release/app-release.aab dist/VMPC2000XL-android-arm64-release.aab && cp android/app/build/reports/lint-results-debug.html dist/android-lint-results.html && cp VERSION dist/version-android.txt
+
+    - id: linux-offline-build-check
+      runs_on:
+        executor: script
+        shell: posix
+        os: linux
+        arch: amd64
+        container_build_context: ci/linux
+        container_platform: linux/amd64
+        container_devices: /dev/snd
+        container_groups: audio
+      requires:
+        tools:
+          git: "*"
+          docker: "*"
+        container:
+          tools:
+            ccache: "*"
+            cmake: "*"
+            ninja: "*"
+      timeout_seconds: 2700
+      caches: *build_caches
+      steps:
+        - name: Prepare document directory
+          run: mkdir -p /tmp/vmpc2000xl_documents
+        - name: Clean offline-build workspace
+          run: rm -rf editables/JUCE editables/mpc editables/juce-raw-keyboard-input-module deps/json deps/melatonin_blur build-offline-src offline-check
+        - name: Configure source-package build
+          run: cmake -S . -B build-offline-src -G "Ninja Multi-Config" -DRTMIDI_API_ALSA=ON -Wno-dev -DJUCE_COPY_PLUGIN_AFTER_BUILD=OFF -DVMPC_BUILD_TESTS=OFF
+          env:
+            VMPC2000XL_DOCUMENTS_PATH: /tmp/vmpc2000xl_documents
+        - name: Build source archive
+          run: cmake --build build-offline-src --config Release --target package_source
+        - name: Extract source archive
+          run: mkdir -p offline-check && (cd offline-check && cmake -E tar xzf ../build-offline-src/vmpc2000xl-*-Source.tar.gz)
+        - name: Configure extracted source offline
+          run: SOURCE_DIR="$(find offline-check -mindepth 1 -maxdepth 1 -type d | head -n 1)" && test -n "$SOURCE_DIR" && cmake -S "$SOURCE_DIR" -B "$SOURCE_DIR/build" -G "Ninja Multi-Config" -DRTMIDI_API_ALSA=ON -Wno-dev -DJUCE_COPY_PLUGIN_AFTER_BUILD=OFF -DVMPC_BUILD_TESTS=OFF -DFETCHCONTENT_FULLY_DISCONNECTED=ON
+          env:
+            VMPC2000XL_DOCUMENTS_PATH: /tmp/vmpc2000xl_documents
+        - name: Build extracted source offline
+          run: SOURCE_DIR="$(find offline-check -mindepth 1 -maxdepth 1 -type d | head -n 1)" && test -n "$SOURCE_DIR" && cmake --build "$SOURCE_DIR/build" --config Release --target vmpc2000xl_All
+          env:
+            VMPC2000XL_DOCUMENTS_PATH: /tmp/vmpc2000xl_documents
+
+    - id: macos-universal
+      runs_on:
+        executor: script
+        shell: posix
+        os: darwin
+        arch: arm64
+      requires:
+        tools:
+          git: "*"
+          cmake: "*"
+          ccache: "*"
+          xcodebuild: "*"
+      timeout_seconds: 2700
+      artifacts:
+        - dist/result-junit-vmpc-juce.xml
+        - dist/result-junit-vmpc-juce-guilab.xml
+        - dist/VMPC2000XL-macos-universal-Standalone.app/**
+        - dist/VMPC2000XL-GuiLab-macos-universal.app/**
+        - dist/VMPC2000XL-macos-universal-AU.component/**
+        - dist/VMPC2000XL-macos-universal-VST3.vst3/**
+        - dist/VMPC2000XL-macos-universal-LV2.lv2/**
+        - dist/version-macos-universal.txt
+        - dist/StandaloneEntitlements.plist
+        - dist/AUv3Entitlements.plist
+      caches: *build_caches
+      steps:
+        - name: Prepare dist
+          run: mkdir -p dist
+        - name: Prepare FetchContent cache
+          run: mkdir -p "$CIWI_FETCHCONTENT_SOURCES_DIR"
+        - name: Prepare ccache
+          run: mkdir -p "$CCACHE_DIR"
+        - name: Reset ccache stats
+          run: ccache --dir "$CCACHE_DIR" --zero-stats
+        - name: Prepare document directory
+          run: rm -rf "$VMPC2000XL_DOCUMENTS_PATH" && mkdir -p "$VMPC2000XL_DOCUMENTS_PATH"
+          env:
+            VMPC2000XL_DOCUMENTS_PATH: /tmp/vmpc2000xl_documents/
+        - name: Configure CMake
+          run: CCACHE_BASEDIR="$PWD" CCACHE_NOHASHDIR=true CCACHE_COMPILERCHECK=content cmake -S . -B build -G "Xcode" -Wno-dev -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -D CMAKE_EXE_LINKER_FLAGS=-Wl,-ld_classic -DJUCE_COPY_PLUGIN_AFTER_BUILD=OFF -DVMPC_BUILD_CCACHE_ENABLED=ON -DVMPC_BUILD_TESTS=ON -DFETCHCONTENT_CACHE_ROOT="$CIWI_FETCHCONTENT_SOURCES_DIR"
+          env:
+            VMPC2000XL_DOCUMENTS_PATH: /tmp/vmpc2000xl_documents/
+        - name: Build standalone app
+          run: CCACHE_BASEDIR="$PWD" CCACHE_NOHASHDIR=true CCACHE_COMPILERCHECK=content xcodebuild -quiet -project build/vmpc2000xl.xcodeproj -scheme vmpc2000xl_Standalone -destination "generic/platform=macOS,name=Any Mac" -configuration Release
+          env:
+            VMPC2000XL_DOCUMENTS_PATH: /tmp/vmpc2000xl_documents/
+        - name: Build GUI Lab app
+          run: CCACHE_BASEDIR="$PWD" CCACHE_NOHASHDIR=true CCACHE_COMPILERCHECK=content xcodebuild -quiet -project build/vmpc2000xl.xcodeproj -scheme vmpc2000xl_GuiLab -destination "generic/platform=macOS,name=Any Mac" -configuration Release
+          env:
+            VMPC2000XL_DOCUMENTS_PATH: /tmp/vmpc2000xl_documents/
+        - name: Build AU plugin
+          run: CCACHE_BASEDIR="$PWD" CCACHE_NOHASHDIR=true CCACHE_COMPILERCHECK=content xcodebuild -quiet -project build/vmpc2000xl.xcodeproj -scheme vmpc2000xl_AU -destination "generic/platform=macOS,name=Any Mac" -configuration Release
+          env:
+            VMPC2000XL_DOCUMENTS_PATH: /tmp/vmpc2000xl_documents/
+        - name: Build VST3 plugin
+          run: CCACHE_BASEDIR="$PWD" CCACHE_NOHASHDIR=true CCACHE_COMPILERCHECK=content xcodebuild -quiet -project build/vmpc2000xl.xcodeproj -scheme vmpc2000xl_VST3 -destination "generic/platform=macOS,name=Any Mac" -configuration Release
+          env:
+            VMPC2000XL_DOCUMENTS_PATH: /tmp/vmpc2000xl_documents/
+        - name: Build LV2 plugin
+          run: CCACHE_BASEDIR="$PWD" CCACHE_NOHASHDIR=true CCACHE_COMPILERCHECK=content xcodebuild -quiet -project build/vmpc2000xl.xcodeproj -scheme vmpc2000xl_LV2 -destination "generic/platform=macOS,name=Any Mac" -configuration Release
+          env:
+            VMPC2000XL_DOCUMENTS_PATH: /tmp/vmpc2000xl_documents/
+        - name: Build mpc tests
+          run: CCACHE_BASEDIR="$PWD" CCACHE_NOHASHDIR=true CCACHE_COMPILERCHECK=content xcodebuild -quiet -project build/vmpc2000xl.xcodeproj -scheme mpc-tests -destination "generic/platform=macOS,name=Any Mac" -configuration Release
+          env:
+            VMPC2000XL_DOCUMENTS_PATH: /tmp/vmpc2000xl_documents/
+        - name: Build vmpc juce tests
+          run: CCACHE_BASEDIR="$PWD" CCACHE_NOHASHDIR=true CCACHE_COMPILERCHECK=content xcodebuild -quiet -project build/vmpc2000xl.xcodeproj -scheme vmpc-juce-tests -destination "generic/platform=macOS,name=Any Mac" -configuration Release
+          env:
+            VMPC2000XL_DOCUMENTS_PATH: /tmp/vmpc2000xl_documents/
+        - name: Build GUI Lab tests
+          run: CCACHE_BASEDIR="$PWD" CCACHE_NOHASHDIR=true CCACHE_COMPILERCHECK=content xcodebuild -quiet -project build/vmpc2000xl.xcodeproj -scheme vmpc-juce-guilab-tests -destination "generic/platform=macOS,name=Any Mac" -configuration Release
+          env:
+            VMPC2000XL_DOCUMENTS_PATH: /tmp/vmpc2000xl_documents/
+        - name: Run Mpc Tests
+          test:
+            name: mpc-tests
+            command: ./build/_deps/mpc-build/Release/mpc-tests.app/Contents/MacOS/mpc-tests --reporter JUnit::out=build/result-junit.xml
+            format: junit-xml
+            report: build/result-junit.xml
+        - name: Run Vmpc Juce Tests
+          test:
+            name: vmpc-juce-tests
+            command: ./build/Release/vmpc-juce-tests --reporter JUnit::out=dist/result-junit-vmpc-juce.xml
+            format: junit-xml
+            report: dist/result-junit-vmpc-juce.xml
+        - name: Run GUI Lab Tests
+          test:
+            name: vmpc-juce-guilab-tests
+            command: ./build/Release/vmpc-juce-guilab-tests --reporter JUnit::out=dist/result-junit-vmpc-juce-guilab.xml
+            format: junit-xml
+            report: dist/result-junit-vmpc-juce-guilab.xml
+        - name: Copy app bundle
+          run: cp -R build/vmpc2000xl_artefacts/Release/Standalone/VMPC2000XL.app dist/VMPC2000XL-macos-universal-Standalone.app
+        - name: Copy GUI Lab app bundle
+          run: cp -R "build/vmpc2000xl_GuiLab_artefacts/Release/VMPC2000XL GUI Lab.app" dist/VMPC2000XL-GuiLab-macos-universal.app
+        - name: Copy AU component
+          run: cp -R build/vmpc2000xl_artefacts/Release/AU/VMPC2000XL.component dist/VMPC2000XL-macos-universal-AU.component
+        - name: Copy VST3 plugin
+          run: cp -R build/vmpc2000xl_artefacts/Release/VST3/VMPC2000XL.vst3 dist/VMPC2000XL-macos-universal-VST3.vst3
+        - name: Copy LV2 plugin
+          run: cp -R build/vmpc2000xl_artefacts/Release/LV2/VMPC2000XL.lv2 dist/VMPC2000XL-macos-universal-LV2.lv2
+        - name: Copy version file
+          run: cp build/version.txt dist/version-macos-universal.txt
+        - name: Copy Standalone entitlements
+          run: cp build/build/vmpc2000xl_Standalone.build/Release/DerivedSources/Entitlements.plist dist/StandaloneEntitlements.plist
+        - name: Copy AUv3 entitlements
+          run: cp build/build/vmpc2000xl_AUv3.build/Release/DerivedSources/Entitlements.plist dist/AUv3Entitlements.plist
+
+    - id: ios
+      runs_on:
+        executor: script
+        shell: posix
+        os: darwin
+        arch: arm64
+      requires:
+        tools:
+          git: "*"
+          cmake: "*"
+          xcodebuild: "*"
+      timeout_seconds: 2700
+      artifacts:
+        - dist/version-ios.txt
+        - dist/vmpc2000xl_StandaloneAndAUv3.xcarchive/**
+        - dist/ExportOptions.plist
+      caches: *build_caches
+      steps:
+        - name: Prepare dist
+          run: mkdir -p dist
+        - name: Prepare FetchContent cache
+          run: mkdir -p "$CIWI_FETCHCONTENT_SOURCES_DIR"
+        - name: Clean build directory
+          run: rm -rf build
+        - name: Configure CMake
+          run: cmake -Wno-dev -B build -G "Xcode" -DCMAKE_SYSTEM_NAME=iOS -DJUCE_COPY_PLUGIN_AFTER_BUILD=OFF -DVMPC_BUILD_CCACHE_ENABLED=ON -DVMPC_BUILD_TESTS=OFF -DFETCHCONTENT_CACHE_ROOT="$CIWI_FETCHCONTENT_SOURCES_DIR"
+        - name: Build standalone target
+          run: cd build && xcodebuild -quiet -project vmpc2000xl.xcodeproj build -target vmpc2000xl_Standalone -parallelizeTargets -configuration RelWithDebInfo -allowProvisioningUpdates
+          env:
+            VMPC2000XL_DOCUMENTS_PATH: /tmp/vmpc2000xl_documents/
+        - name: Archive standalone app
+          run: cd build && xcodebuild -quiet -project vmpc2000xl.xcodeproj -scheme vmpc2000xl_Standalone -allowProvisioningUpdates -sdk iphoneos -configuration RelWithDebInfo archive -archivePath "./vmpc2000xl_StandaloneAndAUv3.xcarchive"
+          env:
+            VMPC2000XL_DOCUMENTS_PATH: /tmp/vmpc2000xl_documents/
+        - name: Copy version file
+          run: cp build/version.txt dist/version-ios.txt
+        - name: Copy export options
+          run: cp ExportOptions.plist dist/ExportOptions.plist
+        - name: Copy iOS archive
+          run: cp -R build/vmpc2000xl_StandaloneAndAUv3.xcarchive dist/vmpc2000xl_StandaloneAndAUv3.xcarchive
+
+    - id: windows10-amd64
+      runs_on:
+        executor: script
+        shell: cmd
+        os: windows
+      requires:
+        tools:
+          git: "*"
+          cmake: "*"
+          ccache: "*"
+      timeout_seconds: 4500
+      artifacts:
+        - dist/mpc-tests-windows10-amd64.exe
+        - dist/vmpc-juce-tests-windows10-amd64.exe
+        - dist/version-windows10-amd64.txt
+        - dist/VMPC2000XL-windows10-amd64-Standalone.exe
+        - dist/VMPC2000XL-windows10-amd64-VST3.vst3/**
+        - dist/VMPC2000XL-windows10-amd64-LV2.lv2/**
+      caches: *build_caches
+      steps:
+        - name: Clean build directory
+          run: if exist build rmdir /s /q build
+        - name: Prepare dist
+          run: if not exist dist mkdir dist
+        - name: Prepare FetchContent cache
+          run: if not exist "%CIWI_FETCHCONTENT_SOURCES_DIR%" mkdir "%CIWI_FETCHCONTENT_SOURCES_DIR%"
+        - name: Prepare ccache
+          run: if not exist "%CCACHE_DIR%" mkdir "%CCACHE_DIR%"
+        - name: Reset ccache stats
+          run: '"C:\ProgramData\chocolatey\bin\ccache.exe" --dir "%CCACHE_DIR%" --zero-stats'
+        - name: Configure CMake
+          run: set "CCACHE_BASEDIR=%CD%" && set "CCACHE_NOHASHDIR=true" && set "CCACHE_COMPILERCHECK=content" && (cmake -S . -B build -G "Visual Studio 18 2026" -A x64 -Wno-dev -DJUCE_COPY_PLUGIN_AFTER_BUILD=OFF -DVMPC_BUILD_CCACHE_ENABLED=ON -DVMPC_BUILD_TESTS=ON -DFETCHCONTENT_CACHE_ROOT="%CIWI_FETCHCONTENT_SOURCES_DIR%" || ((if exist build rmdir /s /q build) & cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -Wno-dev -DJUCE_COPY_PLUGIN_AFTER_BUILD=OFF -DVMPC_BUILD_CCACHE_ENABLED=ON -DVMPC_BUILD_TESTS=ON -DFETCHCONTENT_CACHE_ROOT="%CIWI_FETCHCONTENT_SOURCES_DIR%") || ((if exist build rmdir /s /q build) & cmake -S . -B build -G "Visual Studio 16 2019" -A x64 -Wno-dev -DJUCE_COPY_PLUGIN_AFTER_BUILD=OFF -DVMPC_BUILD_CCACHE_ENABLED=ON -DVMPC_BUILD_TESTS=ON -DFETCHCONTENT_CACHE_ROOT="%CIWI_FETCHCONTENT_SOURCES_DIR%"))
+        - name: Build CMake targets
+          run: set "CCACHE_BASEDIR=%CD%" && set "CCACHE_NOHASHDIR=true" && set "CCACHE_COMPILERCHECK=content" && cmake --build build --config Release --target vmpc2000xl_All mpc-tests vmpc-juce-tests
+          env:
+            VMPC2000XL_DOCUMENTS_PATH: C:\tmp\vmpc2000xl_documents
+        - name: Run Mpc Tests
+          test:
+            name: mpc-tests
+            command: build\_deps\mpc-build\Release\mpc-tests.exe --reporter JUnit::out=build\result-junit.xml
+            format: junit-xml
+            report: build/result-junit.xml
+        - name: Run Vmpc Juce Tests
+          test:
+            name: vmpc-juce-tests
+            command: build\Release\vmpc-juce-tests.exe --reporter JUnit::out=build\result-junit-vmpc-juce.xml
+            format: junit-xml
+            report: build/result-junit-vmpc-juce.xml
+        - name: Copy MPC test binary
+          run: copy /Y build\_deps\mpc-build\Release\mpc-tests.exe dist\mpc-tests-windows10-amd64.exe
+        - name: Copy VMPC JUCE test binary
+          run: copy /Y build\Release\vmpc-juce-tests.exe dist\vmpc-juce-tests-windows10-amd64.exe
+        - name: Copy version file
+          run: copy /Y build\version.txt dist\version-windows10-amd64.txt
+        - name: Copy standalone binary
+          run: copy /Y build\vmpc2000xl_artefacts\Release\Standalone\VMPC2000XL.exe dist\VMPC2000XL-windows10-amd64-Standalone.exe
+        - name: Copy VST3 plugin
+          run: xcopy /E /I /Y build\vmpc2000xl_artefacts\Release\VST3\VMPC2000XL.vst3 dist\VMPC2000XL-windows10-amd64-VST3.vst3
+        - name: Copy LV2 plugin
+          run: xcopy /E /I /Y build\vmpc2000xl_artefacts\Release\LV2\VMPC2000XL.lv2 dist\VMPC2000XL-windows10-amd64-LV2.lv2
+
+    - id: windows10-x86
+      runs_on:
+        executor: script
+        shell: cmd
+        os: windows
+      requires:
+        tools:
+          git: "*"
+          cmake: "*"
+          ccache: "*"
+      timeout_seconds: 3600
+      artifacts:
+        - dist/version-windows10-x86.txt
+        - dist/VMPC2000XL-windows10-x86-Standalone.exe
+        - dist/VMPC2000XL-windows10-x86-VST3.vst3/**
+        - dist/VMPC2000XL-windows10-x86-LV2.lv2/**
+      caches: *build_caches
+      steps:
+        - name: Clean build directory
+          run: if exist build rmdir /s /q build
+        - name: Prepare dist
+          run: if not exist dist mkdir dist
+        - name: Prepare FetchContent cache
+          run: if not exist "%CIWI_FETCHCONTENT_SOURCES_DIR%" mkdir "%CIWI_FETCHCONTENT_SOURCES_DIR%"
+        - name: Prepare ccache
+          run: if not exist "%CCACHE_DIR%" mkdir "%CCACHE_DIR%"
+        - name: Reset ccache stats
+          run: '"C:\ProgramData\chocolatey\bin\ccache.exe" --dir "%CCACHE_DIR%" --zero-stats'
+        - name: Configure CMake
+          run: set "CCACHE_BASEDIR=%CD%" && set "CCACHE_NOHASHDIR=true" && set "CCACHE_COMPILERCHECK=content" && (cmake -S . -B build -G "Visual Studio 18 2026" -A Win32 -Wno-dev -DJUCE_COPY_PLUGIN_AFTER_BUILD=OFF -DVMPC_BUILD_CCACHE_ENABLED=ON -DVMPC_BUILD_TESTS=OFF -DFETCHCONTENT_CACHE_ROOT="%CIWI_FETCHCONTENT_SOURCES_DIR%" || ((if exist build rmdir /s /q build) & cmake -S . -B build -G "Visual Studio 17 2022" -A Win32 -Wno-dev -DJUCE_COPY_PLUGIN_AFTER_BUILD=OFF -DVMPC_BUILD_CCACHE_ENABLED=ON -DVMPC_BUILD_TESTS=OFF -DFETCHCONTENT_CACHE_ROOT="%CIWI_FETCHCONTENT_SOURCES_DIR%") || ((if exist build rmdir /s /q build) & cmake -S . -B build -G "Visual Studio 16 2019" -A Win32 -Wno-dev -DJUCE_COPY_PLUGIN_AFTER_BUILD=OFF -DVMPC_BUILD_CCACHE_ENABLED=ON -DVMPC_BUILD_TESTS=OFF -DFETCHCONTENT_CACHE_ROOT="%CIWI_FETCHCONTENT_SOURCES_DIR%"))
+        - name: Build CMake targets
+          run: set "CCACHE_BASEDIR=%CD%" && set "CCACHE_NOHASHDIR=true" && set "CCACHE_COMPILERCHECK=content" && cmake --build build --config Release --target vmpc2000xl_All
+          env:
+            VMPC2000XL_DOCUMENTS_PATH: C:\tmp\vmpc2000xl_documents
+        - name: Copy version file
+          run: copy /Y build\version.txt dist\version-windows10-x86.txt
+        - name: Copy standalone binary
+          run: copy /Y build\vmpc2000xl_artefacts\Release\Standalone\VMPC2000XL.exe dist\VMPC2000XL-windows10-x86-Standalone.exe
+        - name: Copy VST3 plugin
+          run: xcopy /E /I /Y build\vmpc2000xl_artefacts\Release\VST3\VMPC2000XL.vst3 dist\VMPC2000XL-windows10-x86-VST3.vst3
+        - name: Copy LV2 plugin
+          run: xcopy /E /I /Y build\vmpc2000xl_artefacts\Release\LV2\VMPC2000XL.lv2 dist\VMPC2000XL-windows10-x86-LV2.lv2
+
+    - id: windows7-amd64
+      runs_on:
+        executor: script
+        shell: cmd
+        os: windows
+      requires:
+        tools:
+          git: "*"
+          cmake: "*"
+          ccache: "*"
+      timeout_seconds: 3600
+      artifacts:
+        - dist/version-windows7-amd64.txt
+        - dist/VMPC2000XL-windows7-amd64-Standalone.exe
+        - dist/VMPC2000XL-windows7-amd64-VST3.vst3/**
+        - dist/VMPC2000XL-windows7-amd64-LV2.lv2/**
+      caches: *build_caches
+      steps:
+        - name: Clean build directory
+          run: if exist build rmdir /s /q build
+        - name: Prepare dist
+          run: if not exist dist mkdir dist
+        - name: Prepare FetchContent cache
+          run: if not exist "%CIWI_FETCHCONTENT_SOURCES_DIR%" mkdir "%CIWI_FETCHCONTENT_SOURCES_DIR%"
+        - name: Prepare ccache
+          run: if not exist "%CCACHE_DIR%" mkdir "%CCACHE_DIR%"
+        - name: Reset ccache stats
+          run: '"C:\ProgramData\chocolatey\bin\ccache.exe" --dir "%CCACHE_DIR%" --zero-stats'
+        - name: Configure CMake
+          run: set "CCACHE_BASEDIR=%CD%" && set "CCACHE_NOHASHDIR=true" && set "CCACHE_COMPILERCHECK=content" && (cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DVMPC2000XL_WIN7=1 -Wno-dev -DJUCE_COPY_PLUGIN_AFTER_BUILD=OFF -DVMPC_BUILD_CCACHE_ENABLED=ON -DVMPC_BUILD_TESTS=OFF -DFETCHCONTENT_CACHE_ROOT="%CIWI_FETCHCONTENT_SOURCES_DIR%" || ((if exist build rmdir /s /q build) & cmake -S . -B build -G "Visual Studio 16 2019" -A x64 -DVMPC2000XL_WIN7=1 -Wno-dev -DJUCE_COPY_PLUGIN_AFTER_BUILD=OFF -DVMPC_BUILD_CCACHE_ENABLED=ON -DVMPC_BUILD_TESTS=OFF -DFETCHCONTENT_CACHE_ROOT="%CIWI_FETCHCONTENT_SOURCES_DIR%"))
+        - name: Build CMake targets
+          run: set "CCACHE_BASEDIR=%CD%" && set "CCACHE_NOHASHDIR=true" && set "CCACHE_COMPILERCHECK=content" && cmake --build build --config Release --target vmpc2000xl_All
+          env:
+            VMPC2000XL_DOCUMENTS_PATH: C:\tmp\vmpc2000xl_documents
+        - name: Copy version file
+          run: copy /Y build\version.txt dist\version-windows7-amd64.txt
+        - name: Copy standalone binary
+          run: copy /Y build\vmpc2000xl_artefacts\Release\Standalone\VMPC2000XL.exe dist\VMPC2000XL-windows7-amd64-Standalone.exe
+        - name: Copy VST3 plugin
+          run: xcopy /E /I /Y build\vmpc2000xl_artefacts\Release\VST3\VMPC2000XL.vst3 dist\VMPC2000XL-windows7-amd64-VST3.vst3
+        - name: Copy LV2 plugin
+          run: xcopy /E /I /Y build\vmpc2000xl_artefacts\Release\LV2\VMPC2000XL.lv2 dist\VMPC2000XL-windows7-amd64-LV2.lv2
+
+    - id: windows7-x86
+      runs_on:
+        executor: script
+        shell: cmd
+        os: windows
+      requires:
+        tools:
+          git: "*"
+          cmake: "*"
+          ccache: "*"
+      timeout_seconds: 3600
+      artifacts:
+        - dist/version-windows7-x86.txt
+        - dist/VMPC2000XL-windows7-x86-Standalone.exe
+        - dist/VMPC2000XL-windows7-x86-VST3.vst3/**
+        - dist/VMPC2000XL-windows7-x86-LV2.lv2/**
+      caches: *build_caches
+      steps:
+        - name: Clean build directory
+          run: if exist build rmdir /s /q build
+        - name: Prepare dist
+          run: if not exist dist mkdir dist
+        - name: Prepare FetchContent cache
+          run: if not exist "%CIWI_FETCHCONTENT_SOURCES_DIR%" mkdir "%CIWI_FETCHCONTENT_SOURCES_DIR%"
+        - name: Prepare ccache
+          run: if not exist "%CCACHE_DIR%" mkdir "%CCACHE_DIR%"
+        - name: Reset ccache stats
+          run: '"C:\ProgramData\chocolatey\bin\ccache.exe" --dir "%CCACHE_DIR%" --zero-stats'
+        - name: Configure CMake
+          run: set "CCACHE_BASEDIR=%CD%" && set "CCACHE_NOHASHDIR=true" && set "CCACHE_COMPILERCHECK=content" && (cmake -S . -B build -G "Visual Studio 17 2022" -A Win32 -DVMPC2000XL_WIN7=1 -Wno-dev -DJUCE_COPY_PLUGIN_AFTER_BUILD=OFF -DVMPC_BUILD_CCACHE_ENABLED=ON -DVMPC_BUILD_TESTS=OFF -DFETCHCONTENT_CACHE_ROOT="%CIWI_FETCHCONTENT_SOURCES_DIR%" || ((if exist build rmdir /s /q build) & cmake -S . -B build -G "Visual Studio 16 2019" -A Win32 -DVMPC2000XL_WIN7=1 -Wno-dev -DJUCE_COPY_PLUGIN_AFTER_BUILD=OFF -DVMPC_BUILD_CCACHE_ENABLED=ON -DVMPC_BUILD_TESTS=OFF -DFETCHCONTENT_CACHE_ROOT="%CIWI_FETCHCONTENT_SOURCES_DIR%"))
+        - name: Build CMake targets
+          run: set "CCACHE_BASEDIR=%CD%" && set "CCACHE_NOHASHDIR=true" && set "CCACHE_COMPILERCHECK=content" && cmake --build build --config Release --target vmpc2000xl_All
+          env:
+            VMPC2000XL_DOCUMENTS_PATH: C:\tmp\vmpc2000xl_documents
+        - name: Copy version file
+          run: copy /Y build\version.txt dist\version-windows7-x86.txt
+        - name: Copy standalone binary
+          run: copy /Y build\vmpc2000xl_artefacts\Release\Standalone\VMPC2000XL.exe dist\VMPC2000XL-windows7-x86-Standalone.exe
+        - name: Copy VST3 plugin
+          run: xcopy /E /I /Y build\vmpc2000xl_artefacts\Release\VST3\VMPC2000XL.vst3 dist\VMPC2000XL-windows7-x86-VST3.vst3
+        - name: Copy LV2 plugin
+          run: xcopy /E /I /Y build\vmpc2000xl_artefacts\Release\LV2\VMPC2000XL.lv2 dist\VMPC2000XL-windows7-x86-LV2.lv2

@@ -1,0 +1,31 @@
+- id: release-ios-gated
+  trigger: manual
+  depends_on:
+    - macos-validate
+    - ios
+  jobs:
+    - id: ios-export-appstore-gated
+      artifact_sources:
+        - pipeline: ios
+          job: ios-archive
+      runs_on:
+        executor: script
+        shell: posix
+        os: darwin
+        arch: arm64
+      requires:
+        tools:
+          xcodebuild: "*"
+      timeout_seconds: 2700
+      steps:
+        - name: Verify iOS archive
+          run: test -d dist/vmpc2000xl_StandaloneAndAUv3.xcarchive
+        - name: Clean build directory
+          run: rm -rf build/vmpc2000xl_StandaloneAndAUv3.xcarchive
+        - name: Prepare build directory
+          run: mkdir -p build
+        - name: Stage iOS archive for export
+          run: cp -R dist/vmpc2000xl_StandaloneAndAUv3.xcarchive build/vmpc2000xl_StandaloneAndAUv3.xcarchive
+        - name: Export App Store archive
+          run: cd build && xcodebuild -quiet -exportArchive -archivePath ./vmpc2000xl_StandaloneAndAUv3.xcarchive -exportOptionsPlist ../dist/ExportOptions.plist -exportPath "./" -allowProvisioningUpdates
+          skip_dry_run: true

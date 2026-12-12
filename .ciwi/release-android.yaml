@@ -1,0 +1,12 @@
+- id: release-android
+  trigger: manual
+  depends_on:
+    - sign-android-build
+  vcs_source:
+    repo: https://github.com/izzyreal/vmpc-juce.git
+  jobs:
+    - id: android-publish
+      artifact_sources:
+        - pipeline: sign-android-build
+          job: android-sign-build
+      <<: *android_publish_job

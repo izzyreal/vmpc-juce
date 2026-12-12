@@ -1,0 +1,200 @@
+- id: release-github
+  trigger: manual
+  depends_on:
+    - build
+    - package-macos
+    - package-windows
+    - package-linux
+    - release-ios
+    - release-android
+  vcs_source:
+    repo: https://github.com/izzyreal/vmpc-juce.git
+  versioning:
+    file: VERSION
+    tag_prefix: v
+    auto_bump: patch
+    auto_bump_vcs_token: "{{ secret.github-secret }}"
+    auto_bump_vault:
+      connection: home-vault
+      secrets:
+        - name: github-secret
+          mount: kv
+          path: gh
+          key: token
+  jobs:
+    - id: github-release
+      artifact_sources:
+        - pipeline: package-macos
+          job: macos-installer
+        - pipeline: package-windows
+          job: windows10-installer
+        - pipeline: package-windows
+          job: windows7-installer
+        - pipeline: package-linux
+          job: linux-package
+      runs_on:
+        executor: script
+        shell: posix
+        os: linux
+        arch: amd64
+      requires:
+        tools:
+          gh: "*"
+          git: "*"
+      timeout_seconds: 1200
+      steps:
+        - name: Check credentials
+          run: test -n "$GITHUB_TOKEN"
+          skip_dry_run: true
+          vault:
+            connection: home-vault
+            secrets:
+              - name: github-secret
+                mount: kv
+                path: gh
+                key: token
+          env:
+            GITHUB_TOKEN: "{{ secret.github-secret }}"
+        - name: Write release version
+          run: VERSION="$(cat dist/version-windows10-amd64.txt | tr -d '\r\n')" && test -n "$VERSION" && echo "$VERSION" > dist/release-version.txt
+          skip_dry_run: true
+        - name: Create GitHub release
+          run: TAG="v$(cat dist/release-version.txt)" && if ! gh release view "$TAG" --repo izzyreal/vmpc-juce >/dev/null 2>&1; then gh release create "$TAG" --target "$CIWI_PIPELINE_SOURCE_REF" --repo izzyreal/vmpc-juce --title "VMPC2000XL $TAG" --notes "Release $TAG"; fi
+          skip_dry_run: true
+          vault:
+            connection: home-vault
+            secrets:
+              - name: github-secret
+                mount: kv
+                path: gh
+                key: token
+          env:
+            GITHUB_TOKEN: "{{ secret.github-secret }}"
+        - name: Upload Windows 7 installer
+          run: TAG="v$(cat dist/release-version.txt)" && gh release upload "$TAG" dist/VMPC2000XL-Installer-Win7-x86_64-v$(cat dist/release-version.txt).exe --repo izzyreal/vmpc-juce --clobber
+          skip_dry_run: true
+          vault:
+            connection: home-vault
+            secrets:
+              - name: github-secret
+                mount: kv
+                path: gh
+                key: token
+          env:
+            GITHUB_TOKEN: "{{ secret.github-secret }}"
+        - name: Upload Windows 10 installer
+          run: TAG="v$(cat dist/release-version.txt)" && gh release upload "$TAG" dist/VMPC2000XL-Installer-Win10-x86_64-v$(cat dist/release-version.txt).exe --repo izzyreal/vmpc-juce --clobber
+          skip_dry_run: true
+          vault:
+            connection: home-vault
+            secrets:
+              - name: github-secret
+                mount: kv
+                path: gh
+                key: token
+          env:
+            GITHUB_TOKEN: "{{ secret.github-secret }}"
+        - name: Upload macOS installer
+          run: TAG="v$(cat dist/release-version.txt)" && gh release upload "$TAG" dist/VMPC2000XL-Installer-Intel-M1-v$(cat dist/release-version.txt).pkg --repo izzyreal/vmpc-juce --clobber
+          skip_dry_run: true
+          vault:
+            connection: home-vault
+            secrets:
+              - name: github-secret
+                mount: kv
+                path: gh
+                key: token
+          env:
+            GITHUB_TOKEN: "{{ secret.github-secret }}"
+        - name: Upload Linux standalone archive
+          run: TAG="v$(cat dist/release-version.txt)" && gh release upload "$TAG" dist/VMPC2000XL-Ubuntu20-x86_64-Standalone-v$(cat dist/release-version.txt).zip --repo izzyreal/vmpc-juce --clobber
+          skip_dry_run: true
+          vault:
+            connection: home-vault
+            secrets:
+              - name: github-secret
+                mount: kv
+                path: gh
+                key: token
+          env:
+            GITHUB_TOKEN: "{{ secret.github-secret }}"
+        - name: Upload Linux VST3 archive
+          run: TAG="v$(cat dist/release-version.txt)" && gh release upload "$TAG" dist/VMPC2000XL-Ubuntu20-x86_64-VST3-v$(cat dist/release-version.txt).zip --repo izzyreal/vmpc-juce --clobber
+          skip_dry_run: true
+          vault:
+            connection: home-vault
+            secrets:
+              - name: github-secret
+                mount: kv
+                path: gh
+                key: token
+          env:
+            GITHUB_TOKEN: "{{ secret.github-secret }}"
+        - name: Upload Linux LV2 archive
+          run: TAG="v$(cat dist/release-version.txt)" && gh release upload "$TAG" dist/VMPC2000XL-Ubuntu20-x86_64-LV2-v$(cat dist/release-version.txt).zip --repo izzyreal/vmpc-juce --clobber
+          skip_dry_run: true
+          vault:
+            connection: home-vault
+            secrets:
+              - name: github-secret
+                mount: kv
+                path: gh
+                key: token
+          env:
+            GITHUB_TOKEN: "{{ secret.github-secret }}"
+
+        - name: Tag dependency repositories
+          run: |
+            VERSION="$(head -n 1 dist/release-version.txt | tr -d '[:space:]')"
+            TAG="vmpc-${VERSION}"
+            test -n "$VERSION"
+
+            WORKDIR="$(mktemp -d)"
+            cleanup() {
+              rm -rf "$WORKDIR"
+            }
+            trap cleanup EXIT INT TERM
+
+            tag_repo() {
+              REPO="$1"
+              REF="$2"
+              DIR="$3"
+
+              rm -rf "$WORKDIR/$DIR"
+              mkdir -p "$WORKDIR/$DIR"
+
+              git -C "$WORKDIR/$DIR" init -q
+              git -C "$WORKDIR/$DIR" config user.name "ciwi-agent"
+              git -C "$WORKDIR/$DIR" config user.email "ciwi-agent@local"
+              git -C "$WORKDIR/$DIR" remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${REPO}.git"
+              git -C "$WORKDIR/$DIR" fetch -q --depth 1 origin "$REF"
+              TARGET_COMMIT="$(git -C "$WORKDIR/$DIR" rev-parse FETCH_HEAD)"
+
+              REMOTE_TAG_COMMIT="$(git -C "$WORKDIR/$DIR" ls-remote --tags origin "refs/tags/$TAG" | awk '{print $1}' | tail -n 1)"
+              if [ -n "$REMOTE_TAG_COMMIT" ]; then
+                if [ "$REMOTE_TAG_COMMIT" = "$TARGET_COMMIT" ]; then
+                  echo "tag already exists for ${REPO}: ${TAG} -> ${TARGET_COMMIT}"
+                  return 0
+                fi
+                echo "tag already exists for ${REPO} but points elsewhere: ${TAG} -> ${REMOTE_TAG_COMMIT} (expected ${TARGET_COMMIT})"
+                return 1
+              fi
+
+              git -C "$WORKDIR/$DIR" tag -a "$TAG" -m "${REPO} ${TAG}" "$TARGET_COMMIT"
+              git -C "$WORKDIR/$DIR" push -q origin "refs/tags/$TAG"
+            }
+
+            tag_repo "izzyreal/mpc" "master" "mpc"
+            tag_repo "izzyreal/JUCE" "7.0.9-vmpc" "JUCE"
+            tag_repo "izzyreal/akaifat" "main" "akaifat"
+            tag_repo "izzyreal/juce-raw-keyboard-input-module" "external-focus-provider" "juce-raw-keyboard-input-module"
+          skip_dry_run: true
+          vault:
+            connection: home-vault
+            secrets:
+              - name: github-secret
+                mount: kv
+                path: gh
+                key: token
+          env:
+            GITHUB_TOKEN: "{{ secret.github-secret }}"

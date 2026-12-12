@@ -1,0 +1,133 @@
+- id: package-macos
+  trigger: manual
+  depends_on:
+    - codesign-macos
+  vcs_source:
+    repo: https://github.com/izzyreal/vmpc-installer-scripts.git
+  jobs:
+    - id: macos-installer
+      artifact_sources:
+        - pipeline: codesign-macos
+          job: macos-codesign
+      runs_on:
+        executor: script
+        shell: posix
+        os: darwin
+        arch: arm64
+      requires:
+        tools:
+          git: "*"
+          packagesbuild: "*"
+          packagesutil: "*"
+          productsign: "*"
+          notarytool: "*"
+          stapler: "*"
+      timeout_seconds: 2400
+      artifacts:
+        - dist/VMPC2000XL-Installer-Intel-M1-v*.pkg
+      steps:
+        - name: Check credentials
+          run: test -n "$GITHUB_TOKEN" && test -n "$DEV_IDENTITY_INSTALLER" && test -n "$NOTARYTOOL_PASSWORD" && test -n "$APPLE_TEAM_ID" && test -n "$APPLE_ID"
+          vault:
+            connection: home-vault
+            secrets:
+              - name: github-secret
+                mount: kv
+                path: gh
+                key: token
+              - name: dev-identity-installer
+                mount: kv
+                path: apple-id
+                key: dev-identity-installer
+              - name: notarytool-password
+                mount: kv
+                path: notarytool
+                key: password
+              - name: apple-team-id
+                mount: kv
+                path: apple-id
+                key: team-id
+              - name: apple-id
+                mount: kv
+                path: apple-id
+                key: email
+          env:
+            GITHUB_TOKEN: "{{ secret.github-secret }}"
+            DEV_IDENTITY_INSTALLER: "{{ secret.dev-identity-installer }}"
+            NOTARYTOOL_PASSWORD: "{{ secret.notarytool-password }}"
+            APPLE_TEAM_ID: "{{ secret.apple-team-id }}"
+            APPLE_ID: "{{ secret.apple-id }}"
+        - name: Prepare staging directories
+          run: rm -rf binaries && mkdir -p binaries/Standalone binaries/AU binaries/VST3 binaries/LV2
+        - name: Stage signed app bundle
+          run: cp -R dist/codesigned-macos/VMPC2000XL.app binaries/Standalone/VMPC2000XL.app
+        - name: Stage signed AU component
+          run: cp -R dist/codesigned-macos/VMPC2000XL.component binaries/AU/VMPC2000XL.component
+        - name: Stage signed VST3 plugin
+          run: cp -R dist/codesigned-macos/VMPC2000XL.vst3 binaries/VST3/VMPC2000XL.vst3
+        - name: Stage signed LV2 plugin
+          run: cp -R dist/codesigned-macos/VMPC2000XL.lv2 binaries/LV2/VMPC2000XL.lv2
+        - name: Write installer version
+          run: VERSION="$([ -f dist/version-macos-universal.txt ] && cat dist/version-macos-universal.txt | tr -d '\r\n' || /usr/libexec/PlistBuddy -c 'print :CFBundleVersion' binaries/Standalone/VMPC2000XL.app/Contents/Info.plist)" && test -n "$VERSION" && echo "$VERSION" > dist/version-macos-installer.txt
+        - name: Update package versions
+          run: VERSION="$(cat dist/version-macos-installer.txt)" && packagesutil set package-1 version "$VERSION" --file ./mac/VMPC2000XL.pkgproj && packagesutil set package-2 version "$VERSION" --file ./mac/VMPC2000XL.pkgproj && packagesutil set package-3 version "$VERSION" --file ./mac/VMPC2000XL.pkgproj && packagesutil set package-4 version "$VERSION" --file ./mac/VMPC2000XL.pkgproj
+        - name: Update package metadata
+          run: VERSION="$(cat dist/version-macos-installer.txt)" && sed -i '' "s#<string>VMPC2000XL .*</string>#<string>VMPC2000XL ${VERSION}</string>#g" ./mac/VMPC2000XL.pkgproj
+        - name: Commit package metadata
+          run: VERSION="$(cat dist/version-macos-installer.txt)" && git commit -am "Bump Packages project versions to ${VERSION}" && git push "https://izzyreal:${GITHUB_TOKEN}@github.com/izzyreal/vmpc-installer-scripts" HEAD:master
+          skip_dry_run: true
+          vault:
+            connection: home-vault
+            secrets:
+              - name: github-secret
+                mount: kv
+                path: gh
+                key: token
+          env:
+            GITHUB_TOKEN: "{{ secret.github-secret }}"
+        - name: Prepare installer output
+          run: VERSION="$(cat dist/version-macos-installer.txt)" && mkdir -p dist/${VERSION}/mac
+        - name: Fix executable bits
+          run: chmod +x ./binaries/Standalone/VMPC2000XL.app/Contents/MacOS/VMPC2000XL && chmod +x ./binaries/Standalone/VMPC2000XL.app/Contents/PlugIns/VMPC2000XL.appex/Contents/MacOS/VMPC2000XL
+        - name: Build Packages installer
+          run: VERSION="$(cat dist/version-macos-installer.txt)" && packagesbuild --build-folder "$PWD/dist/${VERSION}/mac" ./mac/VMPC2000XL.pkgproj
+        - name: Prepare unsigned installer package
+          run: VERSION="$(cat dist/version-macos-installer.txt)" && mv "$PWD/dist/${VERSION}/mac/VMPC2000XL-Installer-Intel-M1.pkg" "$PWD/dist/${VERSION}/mac/VMPC2000XL-Installer-Intel-M1-unsigned.pkg"
+        - name: Sign installer package
+          run: VERSION="$(cat dist/version-macos-installer.txt)" && productsign --sign "$DEV_IDENTITY_INSTALLER" "$PWD/dist/${VERSION}/mac/VMPC2000XL-Installer-Intel-M1-unsigned.pkg" "$PWD/dist/${VERSION}/mac/VMPC2000XL-Installer-Intel-M1.pkg"
+          vault:
+            connection: home-vault
+            secrets:
+              - name: dev-identity-installer
+                mount: kv
+                path: apple-id
+                key: dev-identity-installer
+          env:
+            DEV_IDENTITY_INSTALLER: "{{ secret.dev-identity-installer }}"
+        - name: Submit notarization
+          run: VERSION="$(cat dist/version-macos-installer.txt)" && RESULT_JSON="$PWD/dist/${VERSION}/mac/notary-result.json" && xcrun notarytool submit "$PWD/dist/${VERSION}/mac/VMPC2000XL-Installer-Intel-M1.pkg" --apple-id "$APPLE_ID" --password "$NOTARYTOOL_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait --output-format json > "$RESULT_JSON" && STATUS="$(plutil -extract status raw -o - "$RESULT_JSON")" && SUBMISSION_ID="$(plutil -extract id raw -o - "$RESULT_JSON")" && if [ "$STATUS" != "Accepted" ]; then echo "notarytool status=${STATUS} submission_id=${SUBMISSION_ID}"; xcrun notarytool log "$SUBMISSION_ID" --apple-id "$APPLE_ID" --password "$NOTARYTOOL_PASSWORD" --team-id "$APPLE_TEAM_ID"; exit 1; fi
+          vault:
+            connection: home-vault
+            secrets:
+              - name: notarytool-password
+                mount: kv
+                path: notarytool
+                key: password
+              - name: apple-team-id
+                mount: kv
+                path: apple-id
+                key: team-id
+              - name: apple-id
+                mount: kv
+                path: apple-id
+                key: email
+          env:
+            NOTARYTOOL_PASSWORD: "{{ secret.notarytool-password }}"
+            APPLE_TEAM_ID: "{{ secret.apple-team-id }}"
+            APPLE_ID: "{{ secret.apple-id }}"
+          skip_dry_run: true
+        - name: Staple notarization
+          run: VERSION="$(cat dist/version-macos-installer.txt)" && xcrun stapler staple "$PWD/dist/${VERSION}/mac/VMPC2000XL-Installer-Intel-M1.pkg"
+          skip_dry_run: true
+        - name: Copy signed installer package
+          run: VERSION="$(cat dist/version-macos-installer.txt)" && mv "$PWD/dist/${VERSION}/mac/VMPC2000XL-Installer-Intel-M1.pkg" "dist/VMPC2000XL-Installer-Intel-M1-v${VERSION}.pkg" && rm -f "$PWD/dist/${VERSION}/mac/VMPC2000XL-Installer-Intel-M1-unsigned.pkg"

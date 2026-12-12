@@ -1,0 +1,10 @@
+- id: sign-android-build
+  trigger: manual
+  depends_on:
+    - build
+  jobs:
+    - id: android-sign-build
+      artifact_sources:
+        - pipeline: build
+          job: android-arm64
+      <<: *android_sign_job

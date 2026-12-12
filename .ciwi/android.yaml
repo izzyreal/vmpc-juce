@@ -1,0 +1,9 @@
+- id: android
+  trigger: manual
+  vcs_source:
+    repo: https://github.com/izzyreal/vmpc-juce.git
+  versioning:
+    file: VERSION
+    tag_prefix: v
+  jobs:
+    - *android_arm64_job

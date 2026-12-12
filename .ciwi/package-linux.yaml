@@ -1,0 +1,39 @@
+- id: package-linux
+  trigger: manual
+  depends_on:
+    - build
+  jobs:
+    - id: linux-package
+      artifact_sources:
+        - pipeline: build
+          job: linux-amd64
+      runs_on:
+        executor: script
+        shell: posix
+        os: linux
+        arch: amd64
+      requires:
+        tools:
+          zip: "*"
+      timeout_seconds: 900
+      artifacts:
+        - dist/VMPC2000XL-Ubuntu20-x86_64-*.zip
+      steps:
+        - name: Prepare Linux package
+          run: VERSION="$(cat dist/version-linux-amd64.txt | tr -d '\r\n')" && test -n "$VERSION" && mkdir -p dist/${VERSION}/ubuntu
+        - name: Prepare staging directories
+          run: mkdir -p dist/stage/Standalone dist/stage/VST3 dist/stage/LV2
+        - name: Stage standalone binary and fix permissions
+          run: cp dist/VMPC2000XL-linux-amd64-Standalone dist/stage/Standalone/VMPC2000XL && chmod +x dist/stage/Standalone/VMPC2000XL
+        - name: Stage VST3 plugin
+          run: cp -R dist/VMPC2000XL-linux-amd64-VST3.vst3 dist/stage/VST3/VMPC2000XL.vst3
+        - name: Stage LV2 plugin
+          run: cp -R dist/VMPC2000XL-linux-amd64-LV2.lv2 dist/stage/LV2/VMPC2000XL.lv2
+        - name: Package standalone zip
+          run: VERSION="$(cat dist/version-linux-amd64.txt | tr -d '\r\n')" && (cd dist/stage/Standalone && zip -v "../../${VERSION}/ubuntu/VMPC2000XL-Ubuntu20-x86_64-Standalone-v${VERSION}.zip" ./VMPC2000XL)
+        - name: Package VST3 zip
+          run: VERSION="$(cat dist/version-linux-amd64.txt | tr -d '\r\n')" && (cd dist/stage/VST3 && zip -v -r "../../${VERSION}/ubuntu/VMPC2000XL-Ubuntu20-x86_64-VST3-v${VERSION}.zip" ./VMPC2000XL.vst3)
+        - name: Package LV2 zip
+          run: VERSION="$(cat dist/version-linux-amd64.txt | tr -d '\r\n')" && (cd dist/stage/LV2 && zip -v -r "../../${VERSION}/ubuntu/VMPC2000XL-Ubuntu20-x86_64-LV2-v${VERSION}.zip" ./VMPC2000XL.lv2)
+        - name: Collect Linux packages
+          run: VERSION="$(cat dist/version-linux-amd64.txt | tr -d '\r\n')" && cp dist/${VERSION}/ubuntu/VMPC2000XL-Ubuntu20-x86_64-*.zip dist/

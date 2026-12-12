@@ -1,0 +1,117 @@
+- id: codesign-macos
+  trigger: manual
+  depends_on:
+    - build
+  jobs:
+    - id: macos-codesign
+      artifact_sources:
+        - pipeline: build
+          job: macos-universal
+      runs_on:
+        executor: script
+        shell: posix
+        os: darwin
+        arch: arm64
+      requires:
+        tools:
+          codesign: "*"
+          plistbuddy: "*"
+      timeout_seconds: 600
+      artifacts:
+        - dist/codesigned-macos/**
+        - dist/version-macos-universal.txt
+      steps:
+        - name: Check credentials
+          run: test -n "$DEV_IDENTITY_APP"
+          vault:
+            connection: home-vault
+            secrets:
+              - name: dev-identity-app
+                mount: kv
+                path: apple-id
+                key: dev-identity-app
+          env:
+            DEV_IDENTITY_APP: "{{ secret.dev-identity-app }}"
+        - name: Prepare staging directories
+          run: rm -rf binaries && mkdir -p binaries/Standalone binaries/AU binaries/VST3 binaries/LV2 binaries/StandaloneEntitlements binaries/AUv3Entitlements
+        - name: Stage unsigned app bundle
+          run: cp -R dist/VMPC2000XL-macos-universal-Standalone.app binaries/Standalone/VMPC2000XL.app
+        - name: Stage unsigned AU component
+          run: cp -R dist/VMPC2000XL-macos-universal-AU.component binaries/AU/VMPC2000XL.component
+        - name: Stage unsigned VST3 plugin
+          run: cp -R dist/VMPC2000XL-macos-universal-VST3.vst3 binaries/VST3/VMPC2000XL.vst3
+        - name: Stage unsigned LV2 plugin
+          run: cp -R dist/VMPC2000XL-macos-universal-LV2.lv2 binaries/LV2/VMPC2000XL.lv2
+        - name: Stage Standalone entitlements
+          run: cp dist/StandaloneEntitlements.plist binaries/StandaloneEntitlements/Entitlements.plist
+        - name: Stage AUv3 entitlements
+          run: cp dist/AUv3Entitlements.plist binaries/AUv3Entitlements/Entitlements.plist
+        - name: Remove debug entitlement from Standalone
+          run: /usr/libexec/PlistBuddy -c 'Delete :com.apple.security.get-task-allow' ./binaries/StandaloneEntitlements/Entitlements.plist || true
+        - name: Remove debug entitlement from AUv3
+          run: /usr/libexec/PlistBuddy -c 'Delete :com.apple.security.get-task-allow' ./binaries/AUv3Entitlements/Entitlements.plist || true
+        - name: Sign AUv3 extension
+          run: codesign --force -s "$DEV_IDENTITY_APP" -v ./binaries/Standalone/VMPC2000XL.app/Contents/PlugIns/VMPC2000XL.appex --entitlements ./binaries/AUv3Entitlements/Entitlements.plist --deep --strict --options=runtime --timestamp
+          vault:
+            connection: home-vault
+            secrets:
+              - name: dev-identity-app
+                mount: kv
+                path: apple-id
+                key: dev-identity-app
+          env:
+            DEV_IDENTITY_APP: "{{ secret.dev-identity-app }}"
+        - name: Sign standalone app
+          run: codesign --force -s "$DEV_IDENTITY_APP" -v ./binaries/Standalone/VMPC2000XL.app --entitlements ./binaries/StandaloneEntitlements/Entitlements.plist --strict --options=runtime --timestamp
+          vault:
+            connection: home-vault
+            secrets:
+              - name: dev-identity-app
+                mount: kv
+                path: apple-id
+                key: dev-identity-app
+          env:
+            DEV_IDENTITY_APP: "{{ secret.dev-identity-app }}"
+        - name: Sign AU component
+          run: codesign --force -s "$DEV_IDENTITY_APP" -v ./binaries/AU/VMPC2000XL.component --deep --strict --options=runtime --timestamp
+          vault:
+            connection: home-vault
+            secrets:
+              - name: dev-identity-app
+                mount: kv
+                path: apple-id
+                key: dev-identity-app
+          env:
+            DEV_IDENTITY_APP: "{{ secret.dev-identity-app }}"
+        - name: Sign VST3 plugin
+          run: codesign --force -s "$DEV_IDENTITY_APP" -v ./binaries/VST3/VMPC2000XL.vst3 --deep --strict --options=runtime --timestamp
+          vault:
+            connection: home-vault
+            secrets:
+              - name: dev-identity-app
+                mount: kv
+                path: apple-id
+                key: dev-identity-app
+          env:
+            DEV_IDENTITY_APP: "{{ secret.dev-identity-app }}"
+        - name: Sign LV2 plugin
+          run: codesign --force -s "$DEV_IDENTITY_APP" -v ./binaries/LV2/VMPC2000XL.lv2/libVMPC2000XL.so --strict --timestamp
+          vault:
+            connection: home-vault
+            secrets:
+              - name: dev-identity-app
+                mount: kv
+                path: apple-id
+                key: dev-identity-app
+          env:
+            DEV_IDENTITY_APP: "{{ secret.dev-identity-app }}"
+        - name: Prepare codesign output
+          run: rm -rf dist/codesigned-macos && mkdir -p dist/codesigned-macos
+        - name: Publish signed app bundle
+          run: cp -R binaries/Standalone/VMPC2000XL.app dist/codesigned-macos/VMPC2000XL.app
+        - name: Publish signed AU component
+          run: cp -R binaries/AU/VMPC2000XL.component dist/codesigned-macos/VMPC2000XL.component
+        - name: Publish signed VST3 plugin
+          run: cp -R binaries/VST3/VMPC2000XL.vst3 dist/codesigned-macos/VMPC2000XL.vst3
+        - name: Publish signed LV2 plugin
+          run: cp -R binaries/LV2/VMPC2000XL.lv2 dist/codesigned-macos/VMPC2000XL.lv2
