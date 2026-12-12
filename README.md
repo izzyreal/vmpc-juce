@@ -97,6 +97,39 @@ The SDK notes that regular Pro Tools requires PACE signing for AAX plugins;
 the build only applies a macOS ad hoc signature when needed. A Pro Tools
 developer build can test a plug-in without PACE signing.
 
+For a repeatable local macOS release build, use the preparation command. It
+requires CMake, Ninja, and Xcode's command-line tools. It configures a universal
+arm64/x86_64 Release bundle in `build-aax/local-macos/`, checks the
+bundle layout and both architectures, and verifies its macOS code signature:
+
+```sh
+python3 ci/aax/prepare-macos.py
+```
+
+To run the available Avid AAX Validator checks as well, extract the validator
+archive and pass its DigiShell executable (or set `AAX_VALIDATOR_DSH`):
+
+```sh
+mkdir -p /tmp/aax-validator
+tar -xzf ~/Downloads/aax-validator-dsh-2024-6-0-138bab0d-mac-arm64.tar.gz -C /tmp/aax-validator
+python3 ci/aax/prepare-macos.py --validator /tmp/aax-validator/CommandLineTools/dsh
+```
+
+If macOS blocks the extracted DigiShell executable, verify the archive came
+from Avid and remove its quarantine attribute with
+`xattr -dr com.apple.quarantine /tmp/aax-validator`.
+
+After the first build, `--skip-build` reruns the checks on the existing Release
+bundle. `--sdk-path /path/to/aax` uses an SDK already on disk. Full build and
+validator output is saved to `build-aax/local-macos/aax-build.log` and
+`build-aax/local-macos/aax-validator.log`. The configuration and data-model
+tests must pass; the page-table load test is reported for investigation but
+does not gate this preparation step because the current validator reports
+`Failed to load page tables library` for this plug-in. DigiShell can exit with
+status zero even when a test fails, so the command checks each test result.
+This command does not apply PACE signing. A signed release must subsequently
+be tested in regular Pro Tools.
+
 The above generators are just some examples. If you experience issues with generators other than the ones mentioned here, [file an issue here](https://github.com/izzyreal/vmpc-juce/issues).
 
 If you're actively developing and you've already run the CMake generation command, and you've added new source files, and you don't have internet available, use the following to regenerate the build files:
