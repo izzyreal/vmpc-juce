@@ -47,10 +47,6 @@
 - Any MIDI Controller (1-127) controls the slider
 - Persist full state including samples to DAW projects and programs
 
-## Not implemented
-
-- Button to MIDI mapping
-
 ## Logic
 
 `L` Via "Side Chain:" in the top-right of Logic's plugin window.
